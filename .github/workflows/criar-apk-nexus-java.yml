@@ -1,0 +1,144 @@
+
+name: Criar APK - NEXUS JAVA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar repositório
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Configurar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Verificar projeto
+        shell: bash
+        run: |
+          set -e
+
+          if [ ! -f "gradlew" ]; then
+            echo "ERRO: gradlew não encontrado."
+            exit 1
+          fi
+
+          if [ ! -d "app_pojavlauncher" ]; then
+            echo "ERRO: módulo app_pojavlauncher não encontrado."
+            exit 1
+          fi
+
+          chmod +x gradlew
+
+      - name: Preparar Android SDK
+        shell: bash
+        run: |
+          set -e
+
+          yes | sdkmanager --licenses
+
+          COMPILE_SDK=$(python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          files = list(Path(".").glob("**/*.gradle"))
+          files += list(Path(".").glob("**/*.gradle.kts"))
+
+          for file in files:
+              if any(x in file.parts for x in
+                     [".gradle", "build", ".git"]):
+                  continue
+              try:
+                  text = file.read_text(errors="ignore")
+              except Exception:
+                  continue
+
+              match = re.search(
+                  r'compileSdk(?:Version)?\s*(?:=\s*)?["\']?(\d+)',
+                  text
+              )
+              if match:
+                  print(match.group(1))
+                  break
+          else:
+              print("35")
+          PY
+          )
+
+          echo "Android SDK: $COMPILE_SDK"
+
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-$COMPILE_SDK"
+
+          NDK_VERSION=$(grep -RhoE \
+            'ndkVersion[[:space:]]*(=[[:space:]]*)?["\047][^"\047]+' \
+            --include='*.gradle' \
+            --include='*.gradle.kts' \
+            . 2>/dev/null | head -1 | sed -E 's/.*["\047]//')
+
+          if [ -n "$NDK_VERSION" ]; then
+            echo "Instalando NDK $NDK_VERSION"
+            sdkmanager "ndk;$NDK_VERSION"
+          fi
+
+      - name: Verificar configurações Gradle
+        run: |
+          ./gradlew --version
+
+      - name: Compilar APK Nexus Java
+        run: |
+          set -e
+
+          ./gradlew \
+            --no-daemon \
+            --stacktrace \
+            :app_pojavlauncher:assembleFullDebug
+
+      - name: Localizar APK
+        shell: bash
+        run: |
+          set -e
+
+          APK=$(find app_pojavlauncher/build/outputs/apk \
+            -type f -name "*.apk" \
+            ! -path "*androidTest*" \
+            | head -1)
+
+          if [ -z "$APK" ]; then
+            echo "ERRO: APK não foi gerado."
+            exit 1
+          fi
+
+          cp "$APK" "$GITHUB_WORKSPACE/NEXUS-JAVA.apk"
+
+          echo "APK gerado:"
+          ls -lh "$GITHUB_WORKSPACE/NEXUS-JAVA.apk"
+
+      - name: Disponibilizar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEXUS-JAVA-APK
+          path: NEXUS-JAVA.apk
+          if-no-files-found: error
+          retention-days: 14
+          
