@@ -18,14 +18,19 @@ jobs:
       - name: Baixar repositório
         uses: actions/checkout@v4
 
-      - name: Configurar Java
+      - name: Configurar Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
 
       - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+          accept-android-sdk-licenses: "yes"
+          log-accepted-android-sdk-licenses: "false"
 
       - name: Reconstruir ZIP
         shell: bash
@@ -36,9 +41,9 @@ jobs:
           PART2="NexusJava-prototype-0.6.zip.part02"
           PART3="NexusJava-prototype-0.6.zip.part03"
 
-          for file in "$PART1" "$PART2" "$PART3"; do
-            if [ ! -f "$file" ]; then
-              echo "ERRO: arquivo ausente: $file"
+          for FILE in "$PART1" "$PART2" "$PART3"; do
+            if [ ! -f "$FILE" ]; then
+              echo "ERRO: arquivo ausente: $FILE"
               exit 1
             fi
           done
@@ -46,26 +51,25 @@ jobs:
           cat "$PART1" "$PART2" "$PART3" \
             > NexusJava-prototype-0.6.zip
 
+          echo "Verificando ZIP..."
           unzip -t NexusJava-prototype-0.6.zip
 
           mkdir extracted
-          unzip -q NexusJava-prototype-0.6.zip -d extracted
+
+          unzip -q NexusJava-prototype-0.6.zip \
+            -d extracted
 
       - name: Localizar projeto
         shell: bash
         run: |
           set -e
 
-          PROJECT_FILE=$(find extracted \
-            -name settings.gradle \
-            -print -quit)
+          PROJECT_DIR="extracted/PojavLauncher-pojav-legacy-v2"
 
-          if [ -z "$PROJECT_FILE" ]; then
+          if [ ! -f "$PROJECT_DIR/settings.gradle" ]; then
             echo "ERRO: settings.gradle não encontrado."
             exit 1
           fi
-
-          PROJECT_DIR=$(dirname "$PROJECT_FILE")
 
           if [ ! -f "$PROJECT_DIR/app_pojavlauncher/build.gradle" ]; then
             echo "ERRO: módulo Android não encontrado."
@@ -74,17 +78,36 @@ jobs:
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "Projeto: $PROJECT_DIR"
+          echo "Projeto localizado: $PROJECT_DIR"
+
+      - name: Instalar SDK, NDK e CMake
+        shell: bash
+        run: |
+          set -e
+
+          sdkmanager --install \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;29.0.14206865" \
+            "cmake;3.22.1"
 
       - name: Preparar dependências nativas
         shell: bash
         run: |
           set -e
-          cd "$PROJECT_DIR"
 
-          JNI="app_pojavlauncher/src/main/jni"
+          JNI="$PROJECT_DIR/app_pojavlauncher/src/main/jni"
 
-          rm -rf "$JNI/glfw" "$JNI/mojoexec" "$JNI/sdl"
+          mkdir -p "$JNI"
+
+          for DEP in glfw mojoexec sdl; do
+            if [ -d "$JNI/$DEP/.git" ]; then
+              echo "$DEP já está disponível."
+              continue
+            fi
+
+            rm -rf "$JNI/$DEP"
+          done
 
           git clone --depth 1 \
             https://github.com/MojoLauncher/glfw \
@@ -98,30 +121,24 @@ jobs:
             https://github.com/MojoLauncher/MojoSDL \
             "$JNI/sdl"
 
-      - name: Instalar SDK e NDK
+          echo "Dependências nativas preparadas."
+
+      - name: Verificar Gradle
         shell: bash
         run: |
           set -e
 
-          yes | sdkmanager --licenses
-
-          sdkmanager \
-            "platform-tools" \
-            "platforms;android-36" \
-            "build-tools;36.0.0" \
-            "cmake;3.22.1" \
-            "ndk;29.0.14206865"
-
-      - name: Preparar Gradle
-        run: |
-          set -e
           cd "$PROJECT_DIR"
+
           chmod +x gradlew
+
           ./gradlew --version
 
-      - name: Compilar APK
+      - name: Compilar APK Full Debug
+        shell: bash
         run: |
           set -e
+
           cd "$PROJECT_DIR"
 
           ./gradlew \
@@ -129,22 +146,26 @@ jobs:
             --stacktrace \
             :app_pojavlauncher:assembleFullDebug
 
-      - name: Localizar APK
+      - name: Verificar APK
         shell: bash
         run: |
           set -e
 
-          APK=$(find "$PROJECT_DIR/app_pojavlauncher/build/outputs/apk" \
-            -type f -name "*.apk" \
-            | head -1)
+          APK=$(find \
+            "$PROJECT_DIR/app_pojavlauncher/build/outputs/apk" \
+            -type f \
+            -name "*.apk" \
+            -path "*/full/debug/*" \
+            -print -quit)
 
           if [ -z "$APK" ]; then
-            echo "ERRO: APK não encontrado."
+            echo "ERRO: APK Full Debug não encontrado."
             exit 1
           fi
 
           cp "$APK" "$GITHUB_WORKSPACE/NEXUS-JAVA.apk"
 
+          echo "APK encontrado:"
           ls -lh NEXUS-JAVA.apk
 
       - name: Disponibilizar APK
