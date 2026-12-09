@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   build:
+    name: Construir NEXUS JAVA
     runs-on: ubuntu-latest
 
     steps:
@@ -30,14 +31,14 @@ jobs:
           packages: platform-tools
           accept-android-sdk-licenses: true
 
-      - name: Reconstruir ZIP
+      - name: Reconstruir ZIP corrigido
         shell: bash
         run: |
           set -e
 
-          PART1="NexusJava-prototype-0.6.zip.part01"
-          PART2="NexusJava-prototype-0.6.zip.part02"
-          PART3="NexusJava-prototype-0.6.zip.part03"
+          PART1="NexusJava-prototype-0.6-corrigido.zip.part00"
+          PART2="NexusJava-prototype-0.6-corrigido.zip.part01"
+          PART3="NexusJava-prototype-0.6-corrigido.zip.part02"
 
           for FILE in "$PART1" "$PART2" "$PART3"; do
             if [ ! -f "$FILE" ]; then
@@ -47,12 +48,13 @@ jobs:
             fi
           done
 
-          cat "$PART1" "$PART2" "$PART3" > NexusJava-prototype-0.6.zip
+          cat "$PART1" "$PART2" "$PART3" \
+            > NexusJava-prototype-0.6-corrigido.zip
 
-          unzip -t NexusJava-prototype-0.6.zip
+          unzip -t NexusJava-prototype-0.6-corrigido.zip
 
           mkdir extracted
-          unzip -q NexusJava-prototype-0.6.zip -d extracted
+          unzip -q NexusJava-prototype-0.6-corrigido.zip -d extracted
 
       - name: Localizar projeto
         shell: bash
@@ -62,13 +64,13 @@ jobs:
           PROJECT_DIR="extracted/PojavLauncher-pojav-legacy-v2"
 
           if [ ! -f "$PROJECT_DIR/settings.gradle" ]; then
-            echo "ERRO: settings.gradle não encontrado."
+            echo "ERRO: settings.gradle não encontrado"
             find extracted -maxdepth 4 -name settings.gradle
             exit 1
           fi
 
           if [ ! -f "$PROJECT_DIR/app_pojavlauncher/build.gradle" ]; then
-            echo "ERRO: módulo Android não encontrado."
+            echo "ERRO: módulo Android não encontrado"
             exit 1
           fi
 
@@ -119,12 +121,12 @@ jobs:
           do
             if [ ! -f "$MODULE/build.gradle" ] && \
                [ ! -f "$MODULE/build.gradle.kts" ]; then
-              echo "ERRO: configuração Gradle ausente: $MODULE"
+              echo "ERRO: módulo ausente: $MODULE"
               exit 1
             fi
           done
 
-          echo "Ligando dependências às pastas JNI..."
+          echo "Preparando pastas JNI..."
 
           JNI="app_pojavlauncher/src/main/jni"
           mkdir -p "$JNI"
@@ -135,14 +137,14 @@ jobs:
           ln -s "$(pwd)/mojoexec" "$JNI/mojoexec"
           ln -s "$(pwd)/sdl" "$JNI/sdl"
 
-          echo "Dependências preparadas com sucesso."
+          echo "Dependências preparadas."
 
       - name: Verificar Gradle
         shell: bash
         run: |
           set -e
-
           cd "$PROJECT_DIR"
+
           chmod +x gradlew
           ./gradlew --version
 
@@ -150,7 +152,6 @@ jobs:
         shell: bash
         run: |
           set -e
-
           cd "$PROJECT_DIR"
 
           ./gradlew projects
@@ -159,7 +160,6 @@ jobs:
         shell: bash
         run: |
           set -e
-
           cd "$PROJECT_DIR"
 
           ./gradlew \
