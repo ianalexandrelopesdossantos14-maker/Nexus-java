@@ -17,8 +17,6 @@ jobs:
     steps:
       - name: Baixar repositório
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
       - name: Configurar Java
         uses: actions/setup-java@v4
@@ -29,85 +27,102 @@ jobs:
       - name: Configurar Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Configurar Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Verificar projeto
+      - name: Reconstruir ZIP
         shell: bash
         run: |
           set -e
 
-          if [ ! -f "gradlew" ]; then
-            echo "ERRO: gradlew não encontrado."
+          PART1="NexusJava-prototype-0.6.zip.part01"
+          PART2="NexusJava-prototype-0.6.zip.part02"
+          PART3="NexusJava-prototype-0.6.zip.part03"
+
+          for file in "$PART1" "$PART2" "$PART3"; do
+            if [ ! -f "$file" ]; then
+              echo "ERRO: arquivo ausente: $file"
+              exit 1
+            fi
+          done
+
+          cat "$PART1" "$PART2" "$PART3" \
+            > NexusJava-prototype-0.6.zip
+
+          unzip -t NexusJava-prototype-0.6.zip
+
+          mkdir extracted
+          unzip -q NexusJava-prototype-0.6.zip -d extracted
+
+      - name: Localizar projeto
+        shell: bash
+        run: |
+          set -e
+
+          PROJECT_FILE=$(find extracted \
+            -name settings.gradle \
+            -print -quit)
+
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "ERRO: settings.gradle não encontrado."
             exit 1
           fi
 
-          if [ ! -d "app_pojavlauncher" ]; then
-            echo "ERRO: módulo app_pojavlauncher não encontrado."
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+
+          if [ ! -f "$PROJECT_DIR/app_pojavlauncher/build.gradle" ]; then
+            echo "ERRO: módulo Android não encontrado."
             exit 1
           fi
 
-          chmod +x gradlew
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: Preparar Android SDK
+          echo "Projeto: $PROJECT_DIR"
+
+      - name: Preparar dependências nativas
+        shell: bash
+        run: |
+          set -e
+          cd "$PROJECT_DIR"
+
+          JNI="app_pojavlauncher/src/main/jni"
+
+          rm -rf "$JNI/glfw" "$JNI/mojoexec" "$JNI/sdl"
+
+          git clone --depth 1 \
+            https://github.com/MojoLauncher/glfw \
+            "$JNI/glfw"
+
+          git clone --depth 1 \
+            https://github.com/MojoLauncher/mojoexec \
+            "$JNI/mojoexec"
+
+          git clone --depth 1 \
+            https://github.com/MojoLauncher/MojoSDL \
+            "$JNI/sdl"
+
+      - name: Instalar SDK e NDK
         shell: bash
         run: |
           set -e
 
           yes | sdkmanager --licenses
 
-          COMPILE_SDK=$(python3 - <<'PY'
-          import re
-          from pathlib import Path
-
-          files = list(Path(".").glob("**/*.gradle"))
-          files += list(Path(".").glob("**/*.gradle.kts"))
-
-          for file in files:
-              if any(x in file.parts for x in
-                     [".gradle", "build", ".git"]):
-                  continue
-              try:
-                  text = file.read_text(errors="ignore")
-              except Exception:
-                  continue
-
-              match = re.search(
-                  r'compileSdk(?:Version)?\s*(?:=\s*)?["\']?(\d+)',
-                  text
-              )
-              if match:
-                  print(match.group(1))
-                  break
-          else:
-              print("35")
-          PY
-          )
-
-          echo "Android SDK: $COMPILE_SDK"
-
           sdkmanager \
             "platform-tools" \
-            "platforms;android-$COMPILE_SDK"
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "cmake;3.22.1" \
+            "ndk;29.0.14206865"
 
-          NDK_VERSION=$(grep -RhoE \
-            'ndkVersion[[:space:]]*(=[[:space:]]*)?["\047][^"\047]+' \
-            --include='*.gradle' \
-            --include='*.gradle.kts' \
-            . 2>/dev/null | head -1 | sed -E 's/.*["\047]//')
-
-          if [ -n "$NDK_VERSION" ]; then
-            echo "Instalando NDK $NDK_VERSION"
-            sdkmanager "ndk;$NDK_VERSION"
-          fi
-
-      - name: Verificar configurações Gradle
-        run: |
-          ./gradlew --version
-
-      - name: Compilar APK Nexus Java
+      - name: Preparar Gradle
         run: |
           set -e
+          cd "$PROJECT_DIR"
+          chmod +x gradlew
+          ./gradlew --version
+
+      - name: Compilar APK
+        run: |
+          set -e
+          cd "$PROJECT_DIR"
 
           ./gradlew \
             --no-daemon \
@@ -119,20 +134,18 @@ jobs:
         run: |
           set -e
 
-          APK=$(find app_pojavlauncher/build/outputs/apk \
+          APK=$(find "$PROJECT_DIR/app_pojavlauncher/build/outputs/apk" \
             -type f -name "*.apk" \
-            ! -path "*androidTest*" \
             | head -1)
 
           if [ -z "$APK" ]; then
-            echo "ERRO: APK não foi gerado."
+            echo "ERRO: APK não encontrado."
             exit 1
           fi
 
           cp "$APK" "$GITHUB_WORKSPACE/NEXUS-JAVA.apk"
 
-          echo "APK gerado:"
-          ls -lh "$GITHUB_WORKSPACE/NEXUS-JAVA.apk"
+          ls -lh NEXUS-JAVA.apk
 
       - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
