@@ -28,8 +28,7 @@ jobs:
         uses: android-actions/setup-android@v4
         with:
           packages: platform-tools
-          accept-android-sdk-licenses: "yes"
-          log-accepted-android-sdk-licenses: "false"
+          accept-android-sdk-licenses: true
 
       - name: Reconstruir ZIP
         shell: bash
@@ -43,7 +42,6 @@ jobs:
           for FILE in "$PART1" "$PART2" "$PART3"; do
             if [ ! -f "$FILE" ]; then
               echo "ERRO: arquivo ausente: $FILE"
-              echo "Arquivos disponíveis:"
               ls -lah
               exit 1
             fi
@@ -82,6 +80,8 @@ jobs:
         shell: bash
         run: |
           set -e
+
+          yes | sdkmanager --licenses
 
           sdkmanager --install \
             "platforms;android-36" \
