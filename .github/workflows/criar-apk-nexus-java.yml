@@ -49,7 +49,6 @@ jobs:
 
           cat "$PART1" "$PART2" "$PART3" > NexusJava-prototype-0.6.zip
 
-          echo "Verificando ZIP..."
           unzip -t NexusJava-prototype-0.6.zip
 
           mkdir extracted
@@ -74,7 +73,6 @@ jobs:
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Projeto localizado: $PROJECT_DIR"
 
       - name: Instalar SDK, NDK e CMake
         shell: bash
@@ -92,25 +90,52 @@ jobs:
         run: |
           set -e
 
-          JNI="$PROJECT_DIR/app_pojavlauncher/src/main/jni"
+          cd "$PROJECT_DIR"
 
+          echo "Baixando GLFW..."
+          rm -rf glfw
+          git clone --depth 1 \
+            https://github.com/MojoLauncher/glfw \
+            glfw
+
+          echo "Baixando MojoExec..."
+          rm -rf mojoexec
+          git clone --depth 1 \
+            https://github.com/MojoLauncher/mojoexec \
+            mojoexec
+
+          echo "Baixando SDL..."
+          rm -rf sdl
+          git clone --depth 1 \
+            https://github.com/MojoLauncher/MojoSDL \
+            sdl
+
+          echo "Verificando módulos Gradle..."
+
+          for MODULE in \
+            glfw/jni_bindings \
+            mojoexec/jni_bindings \
+            sdl/jni_bindings
+          do
+            if [ ! -f "$MODULE/build.gradle" ] && \
+               [ ! -f "$MODULE/build.gradle.kts" ]; then
+              echo "ERRO: configuração Gradle ausente: $MODULE"
+              exit 1
+            fi
+          done
+
+          echo "Ligando dependências às pastas JNI..."
+
+          JNI="app_pojavlauncher/src/main/jni"
           mkdir -p "$JNI"
 
           rm -rf "$JNI/glfw" "$JNI/mojoexec" "$JNI/sdl"
 
-          git clone --depth 1 \
-            https://github.com/MojoLauncher/glfw \
-            "$JNI/glfw"
+          ln -s "$(pwd)/glfw" "$JNI/glfw"
+          ln -s "$(pwd)/mojoexec" "$JNI/mojoexec"
+          ln -s "$(pwd)/sdl" "$JNI/sdl"
 
-          git clone --depth 1 \
-            https://github.com/MojoLauncher/mojoexec \
-            "$JNI/mojoexec"
-
-          git clone --depth 1 \
-            https://github.com/MojoLauncher/MojoSDL \
-            "$JNI/sdl"
-
-          echo "Dependências nativas preparadas."
+          echo "Dependências preparadas com sucesso."
 
       - name: Verificar Gradle
         shell: bash
@@ -120,6 +145,15 @@ jobs:
           cd "$PROJECT_DIR"
           chmod +x gradlew
           ./gradlew --version
+
+      - name: Verificar módulos Gradle
+        shell: bash
+        run: |
+          set -e
+
+          cd "$PROJECT_DIR"
+
+          ./gradlew projects
 
       - name: Compilar APK Full Debug
         shell: bash
@@ -146,7 +180,8 @@ jobs:
 
           if [ -z "$APK" ]; then
             echo "ERRO: APK Full Debug não encontrado."
-            find "$PROJECT_DIR/app_pojavlauncher/build/outputs" -type f || true
+            find "$PROJECT_DIR/app_pojavlauncher/build/outputs" \
+              -type f || true
             exit 1
           fi
 
