@@ -19,11 +19,10 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Configurar Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
 
       - name: Configurar Android SDK
         uses: android-actions/setup-android@v4
@@ -44,20 +43,19 @@ jobs:
           for FILE in "$PART1" "$PART2" "$PART3"; do
             if [ ! -f "$FILE" ]; then
               echo "ERRO: arquivo ausente: $FILE"
+              echo "Arquivos disponíveis:"
+              ls -lah
               exit 1
             fi
           done
 
-          cat "$PART1" "$PART2" "$PART3" \
-            > NexusJava-prototype-0.6.zip
+          cat "$PART1" "$PART2" "$PART3" > NexusJava-prototype-0.6.zip
 
           echo "Verificando ZIP..."
           unzip -t NexusJava-prototype-0.6.zip
 
           mkdir extracted
-
-          unzip -q NexusJava-prototype-0.6.zip \
-            -d extracted
+          unzip -q NexusJava-prototype-0.6.zip -d extracted
 
       - name: Localizar projeto
         shell: bash
@@ -68,6 +66,7 @@ jobs:
 
           if [ ! -f "$PROJECT_DIR/settings.gradle" ]; then
             echo "ERRO: settings.gradle não encontrado."
+            find extracted -maxdepth 4 -name settings.gradle
             exit 1
           fi
 
@@ -77,7 +76,6 @@ jobs:
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
           echo "Projeto localizado: $PROJECT_DIR"
 
       - name: Instalar SDK, NDK e CMake
@@ -100,14 +98,7 @@ jobs:
 
           mkdir -p "$JNI"
 
-          for DEP in glfw mojoexec sdl; do
-            if [ -d "$JNI/$DEP/.git" ]; then
-              echo "$DEP já está disponível."
-              continue
-            fi
-
-            rm -rf "$JNI/$DEP"
-          done
+          rm -rf "$JNI/glfw" "$JNI/mojoexec" "$JNI/sdl"
 
           git clone --depth 1 \
             https://github.com/MojoLauncher/glfw \
@@ -129,9 +120,7 @@ jobs:
           set -e
 
           cd "$PROJECT_DIR"
-
           chmod +x gradlew
-
           ./gradlew --version
 
       - name: Compilar APK Full Debug
@@ -151,8 +140,7 @@ jobs:
         run: |
           set -e
 
-          APK=$(find \
-            "$PROJECT_DIR/app_pojavlauncher/build/outputs/apk" \
+          APK=$(find "$PROJECT_DIR/app_pojavlauncher/build/outputs/apk" \
             -type f \
             -name "*.apk" \
             -path "*/full/debug/*" \
@@ -160,6 +148,7 @@ jobs:
 
           if [ -z "$APK" ]; then
             echo "ERRO: APK Full Debug não encontrado."
+            find "$PROJECT_DIR/app_pojavlauncher/build/outputs" -type f || true
             exit 1
           fi
 
